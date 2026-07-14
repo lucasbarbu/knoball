@@ -1,0 +1,62 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Users can read profiles; only owner can update non-score fields.
+    // coinBalance, totalPoints, currentStreak are server-written only.
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      allow create: if isOwner(userId);
+      allow update: if isOwner(userId)
+        && !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['coinBalance', 'totalPoints', 'currentStreak']);
+      allow delete: if false;
+    }
+
+    match /daily_quiz_sets/{dateString} {
+      allow read: if isSignedIn();
+      allow write: if false; // admin / content pipeline only
+    }
+
+    match /daily_quiz_results/{resultId} {
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow write: if false; // Cloud Functions only
+    }
+
+    match /leaderboard_weekly/{weekId} {
+      allow read: if isSignedIn();
+      allow write: if false; // Cloud Functions only
+    }
+
+    match /duel_questions/{questionId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /duels/{duelId} {
+      allow read: if isSignedIn() && (
+        resource.data.player1Id == request.auth.uid ||
+        resource.data.player2Id == request.auth.uid
+      );
+      allow write: if false; // Cloud Functions only
+    }
+
+    match /coin_transactions/{txId} {
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow write: if false;
+    }
+
+    match /official_rules/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
+  }
+}
